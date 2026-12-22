@@ -9,6 +9,8 @@ const SET = {
   bantuBidik: [0, 54, 38, 30], // panjang titik bidikan di babak 1, 2, 3 (makin pendek makin sulit)
   gulingLama: 80,     // lama jurus menggulung Gilang (60 = 1 detik)
   labelTerendah: 'Murid Si Lemot', // lencana untuk skor terendah hari ini (hanya tampil di layar pemain itu)
+  peluangEmas: 1 / 15, // peluang Bug Emas muncul dalam satu permainan
+  skorEmas: 500,      // nilai Bug Emas (sama dengan Bug biasa supaya lomba tetap adil)
   volMusik: 0.34,     // volume musik (0 sampai 1)
   demoSetelah: 12,    // detik layar judul diam sebelum demo otomatis
   skorBug: 500, skorBalok: 50, skorSisa: 1000, skorBos: 2000, skorKombo: 50,
@@ -104,6 +106,12 @@ let fase = 'judul', mesin, balok, bug, ninja, giliran, skor, skorTampil, waktu, 
 const mouse = { x: 0, y: 0 };
 let babak = 1, bersih = 0, sisaBug = 0, antar = {}, spanduk = 0, demo = false, robot = null, putarDemo = 0, kabel = [], kenaBos = false;
 let serpih = [];
+let hujan = [], pesan = null, logoKlik = 0, logoGoyang = 0, emas = null, emasBabak = 0, kenal = null, sapa = null, giliranSapa = 0;
+const KENAL = {
+  gilang: { a: '#7a1f1a', b: '#f08a2c', sebut: 'Trenggiling pemberani', jurus: 'Menggulung dan menerobos menara!' },
+  toke: { a: '#0f5e5a', b: '#f2c230', sebut: 'Tokek usil', jurus: 'Tali lengket, tarik apa saja sampai jatuh!' },
+  tala: { a: '#38207a', b: '#4fb8f0', sebut: 'Tupai terbang yang tenang', jurus: 'Melayang bebas mengikuti arahmu!' },
+};
 let stat = {}, varian = {}; // catatan untuk lencana; susunan menara yang sedang dipakai
 let urutan = [...TIM], ganti = 0; // urutan ninja di babak ini, bisa diubah pemain
 const JURUS = { gilang: 'Menggulung, menerobos balok', toke: 'Arahkan mouse ke balok atau Bug, klik untuk menarik!', tala: 'Melayang, ikuti arah mouse' };
@@ -206,12 +214,12 @@ const LEVEL = {
 };
 function susunBabak(n) { let v; do v = Math.random() * 3 | 0; while (v === varian[n]); varian[n] = v; LEVEL[n][v](); }
 function mulai() { // permainan baru dari babak 1
-  demo = false; robot = null; skor = skorTampil = 0; bersih = sisaBug = 0; stat = { kombo: 0, balok: 0, satu: 0, bos: 0, tarik: 0 }; mulaiBabak(1);
+  demo = false; robot = null; skor = skorTampil = 0; bersih = sisaBug = 0; stat = { kombo: 0, balok: 0, satu: 0, bos: 0, tarik: 0, emas: 0 }; emasBabak = Math.random() < SET.peluangEmas ? 1 + (Math.random() * 3 | 0) : 0; kenal = sapa = null; mulaiBabak(1);
 }
 function mulaiBabak(n) {
   tutupForm(); sepi = 0; babak = n;
   mesin = Engine.create({ positionIterations: 10, velocityIterations: 8 });
-  balok = []; bug = []; efek = []; angka = []; jejak = []; ninja = null; giliran = 0; urutan = [...TIM]; ganti = 0; kabel = []; rintang = [];
+  balok = []; bug = []; efek = []; angka = []; jejak = []; ninja = null; giliran = 0; urutan = [...TIM]; ganti = 0; emas = !demo && n === emasBabak ? { x: 1250, y: 230, t: 0 } : null; kabel = []; rintang = [];
   waktu = SET.waktu; jalan = false; guncang = 0; tik = 0; akhir = 0; tenang = 0; tarik = null; spanduk = INTRO;
   kombo = komboSisa = pecahBaru = lambat = 0; komboTeks = null; sudahLambat = false; zum = 1;
   lentur = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -299,9 +307,15 @@ function pakaiJurus() {
 /* ---------- langkah tetap 60x per detik ---------- */
 function langkah() {
   tik++; sepi++;
-  if (fase === 'judul') { if (sepi > SET.demoSetelah * 60) mulaiDemo(); return; }
+  for (const p of hujan) { p.x += p.vx + Math.sin((p.s + p.f) / 14) * p.ayun; p.y += p.vy; p.r += p.vr; p.s--; } hujan = hujan.filter(p => p.y < H + 80 && p.s > 0);
+  if (pesan && ++pesan.t > 260) pesan = null; logoGoyang *= 0.9; if (tik % 150 === 0) logoKlik = 0;
+  if (sapa && ++sapa.t > 130) sapa = null;
+  if (fase === 'kenal') { langkahKenal(); return; }
+  if (fase === 'judul') { if (sepi === (SET.demoSetelah * 60 >> 1)) panggil(); if (sepi > SET.demoSetelah * 60) mulaiKenal(); return; }
+  if (fase === 'papan' && demo && sepi === 200) panggil();
   if (fase === 'antar') { if (++antar.t > 150) mulaiBabak(babak + 1); return; }
   if (demo && fase === 'main') langkahDemo();
+  if (emas && fase === 'main' && spanduk <= 0) langkahEmas();
   if (fase === 'main' && !demo && !jalan && sepi > 45 * 60) return keJudul();
   if (fase === 'papan') { if (sepi > (demo ? 9 : Data.isi.ramai ? 15 : 30) * 60) keJudul(); return; }
   if (ninja && ninja.jurus > 0) {
@@ -374,6 +388,7 @@ function langkah() {
   skorTampil += Math.ceil((skor - skorTampil) / 8);
 }
 const LENCANA = [ // yang teratas menang
+  ['Pemburu Emas', () => stat.emas],
   ['Legenda Ninja', () => bintang === 3], ['Sekali Lempar', () => stat.satu > 0], ['Penakluk Ruwet', () => stat.bos], ['Raja Kombo', () => stat.kombo >= 10],
   ['Ahli Tali', () => stat.tarik > 0], ['Perusak Menara', () => stat.balok >= 22], ['Ninja Tangguh', () => bintang > 0], ['Pantang Menyerah', () => true],
 ];
@@ -441,7 +456,59 @@ function langkahHasil() {
   for (const p of pesta) { p.x += p.vx; p.y += p.vy; p.r += p.vr; p.s--; if (!p.diam && !p.ringan) { p.vy += 0.45; p.vx *= 0.97; } if (p.ringan) p.x += Math.sin(p.s / 12) * 1.5; }
   pesta = pesta.filter(p => p.s > 0 && p.y < H + 40); for (const q of gelombang) q.t++; gelombang = gelombang.filter(q => q.t < 40);
 }
+/* ---------- easter egg ---------- */
+function turunkan(jenis, n) { // jenis: koin, nota, kertas
+  for (let i = 0; i < n; i++) hujan.push({ jenis, x: Math.random() * W, y: -40 - Math.random() * 900, vx: 0, vy: jenis === 'koin' ? 9 + Math.random() * 6 : 4 + Math.random() * 4, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.14, u: 0.8 + Math.random() * 0.6, f: Math.random() * 90, ayun: jenis === 'koin' ? 0.3 : 3, s: 700, w: ['#ffd23f', '#e5383b', '#35c4ff', '#8d7be8', '#4caf6d'][i % 5] });
+}
+function langkahEmas() { // Bug Emas melayang di atas menara
+  emas.t++; emas.x = 1180 + Math.sin(emas.t / 70) * 330; emas.y = 235 + Math.sin(emas.t / 26) * 45;
+  if (emas.t === 1) { nada(1200, 2400, 0.3, 'triangle', 0.12); pesan = { t: 0, a: 'BUG EMAS!', b: 'Kenai sebelum babak selesai!', kecil: true }; }
+  if (!ninja || Math.hypot(ninja.position.x - emas.x, ninja.position.y - emas.y) > 92) return;
+  stat.emas = 1; poin(SET.skorEmas, emas.x, emas.y); turunkan('koin', 90); tambahEfek('efek_ledakan', emas.x, emas.y, 420, 34, 0); guncang = 20; gerakLambat(900, emas.x, emas.y + 60);
+  [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => nada(f, f, 0.22, 'triangle', 0.2), i * 90)); vokal('lemot_kaget'); pesan = { t: 0, a: 'DAPAT BUG EMAS!', b: 'Lencana Pemburu Emas untukmu', kecil: true }; emas = null;
+}
+function klikLogo() {
+  if (Math.abs(mouse.x - W / 2) > 430 || Math.abs(mouse.y - 330) > 220) return;
+  logoGoyang = 1; nada(400 + logoKlik * 120, 500 + logoKlik * 120, 0.08, 'triangle', 0.12);
+  if (++logoKlik >= 5) { logoKlik = 0; turunkan('nota', 110); bising(0.6, 1800, 0.3); BUNYI.menang(); pesan = { t: 0, a: 'PEMBUKUAN BERANTAKAN?', b: 'Hubungi Sekhoz, konsultasi gratis!' }; }
+}
+function rahasiaNama(no) { // nama "SEKHOZ" membuka lencana khusus
+  Data.beriLencana(no, 'Sahabat Sekhoz'); hasil.lencana = 'Sahabat Sekhoz'; turunkan('kertas', 160); BUNYI.menang(); pesan = { t: 0, a: 'SAHABAT SEKHOZ!', b: 'Kamu menemukan nama rahasia' };
+}
+function gambarHujan() {
+  for (const p of hujan) {
+    g.save(); g.translate(p.x, p.y); g.rotate(p.jenis === 'koin' ? 0 : p.r); g.scale(p.u, p.u); g.lineWidth = 4; g.strokeStyle = '#14121f';
+    if (p.jenis === 'koin') { g.scale(Math.max(0.15, Math.abs(Math.cos(p.s / 7 + p.f))), 1); g.fillStyle = '#ffc928'; g.beginPath(); g.arc(0, 0, 22, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff0a6'; g.beginPath(); g.arc(-3, -3, 12, 0, 7); g.fill(); }
+    else if (p.jenis === 'nota') { g.fillStyle = '#fffaf0'; g.beginPath(); g.moveTo(-26, -40); g.lineTo(26, -40); g.lineTo(26, 36); for (let i = 0; i < 4; i++) { g.lineTo(26 - i * 13 - 6.5, 44); g.lineTo(26 - i * 13 - 13, 36); } g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#e5383b'; g.fillRect(-16, -30, 32, 6); g.fillStyle = '#9a93a8'; for (let i = 0; i < 4; i++) g.fillRect(-16, -16 + i * 12, i === 3 ? 18 : 32, 4); }
+    else { g.fillStyle = p.w; g.fillRect(-9, -5, 18, 10 * (0.6 + Math.sin(p.s / 6) * 0.4)); }
+    g.restore();
+  }
+  if (sapa) { // ninja melompat ke depan layar
+    const u = sapa.t / 130, x = sapa.kiri ? 520 : W - 520, y = H + 420 - Math.sin(u * Math.PI) ** 0.7 * 860;
+    gbNinja(sapa.n, sapa.t > 45 && sapa.t < 95 ? 'siap' : 'terbang', x, y, Math.sin(u * 9) * 0.08, 1.05);
+    if (sapa.t > 38 && sapa.t < 100) { const k = Math.min(1, (sapa.t - 38) / 8), bx = x + (sapa.kiri ? 480 : -480), by = y - 130; g.save(); g.translate(bx, by); g.scale(k, k); g.fillStyle = '#fff'; g.strokeStyle = '#14121f'; g.lineWidth = 8; g.beginPath(); g.roundRect(-250, -70, 500, 140, 50); g.fill(); g.stroke(); tulis(sapa.kata, 0, 4, 58, '#e5383b', 'center', null); g.restore(); }
+  }
+  if (pesan) { const u = Math.max(0, Math.min(1, pesan.t / 12, (260 - pesan.t) / 14)); if (pesan.kecil) { g.globalAlpha = u; tulis(pesan.a, W / 2, 218, 78, '#ffd23f'); tulis(pesan.b, W / 2, 282, 36); g.globalAlpha = 1; } else pita(pesan.a, pesan.b, u); }
+}
 /* ---------- demo otomatis ---------- */
+function panggil() { const n = TIM[giliranSapa++ % 3]; sapa = { n, t: 0, kiri: giliranSapa % 2 === 0, kata: ['HEI, MAIN YUK!', 'BERANI COBA?', 'AYO BANTU KAMI!'][giliranSapa % 3] }; vokal(n + '_lontar'); }
+function mulaiKenal() { demo = true; sapa = null; kenal = { n: TIM[putarDemo % 3], t: 0 }; fase = 'kenal'; }
+function langkahKenal() {
+  const k = kenal; k.t++; if (k.t === 22) { bising(0.3, 900, 0.3); vokal(k.n + '_siap'); } if (k.t === 170) { vokal(k.n + '_jurus'); }
+  if (k.t > 330) { kenal = null; mulaiDemo(); }
+}
+function gambarKenal() {
+  const k = kenal, T = KENAL[k.n], m = Math.min(1, k.t / 18), keluar = Math.max(0, (k.t - 312) / 18), e = 1 - (1 - m) ** 3, dx = (1 - e) * -1300 + keluar ** 2 * 2200, jurus = k.t > 170;
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, T.a); gr.addColorStop(1, T.b); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.save(); g.translate(600, 520); g.rotate(k.t / 240); g.fillStyle = 'rgba(255,255,255,.1)'; for (let i = 0; i < 16; i++) { g.rotate(Math.PI / 8); g.beginPath(); g.moveTo(0, 0); g.lineTo(-110, -1700); g.lineTo(110, -1700); g.fill(); } g.restore();
+  const hentak = jurus ? 1 + Math.exp(-(k.t - 170) / 7) * 0.35 : 1;
+  gbNinja(k.n, jurus ? 'jurus' : 'siap', 590 + dx, 540 + Math.sin(k.t / 16) * 12, jurus && k.n === 'gilang' ? k.t * 0.12 : 0, 1.35 * hentak);
+  const v = Math.max(0, Math.min(1, (k.t - 20) / 14)), tx = 1400 + (1 - v) * 700 + keluar ** 2 * 1200; g.globalAlpha = v;
+  tulis(k.n.toUpperCase(), tx, 330, 190, '#fff'); tulis(T.sebut, tx, 455, 56, '#ffe9a0'); g.globalAlpha = jurus ? Math.min(1, (k.t - 170) / 10) : 0;
+  tulis('JURUS', tx, 590, 50, '#ffd23f'); g.font = '46px Lilita, sans-serif'; const kata = T.jurus.split(' '); let b = ['']; for (const w of kata) { if (g.measureText(b[b.length - 1] + ' ' + w).width > 720) b.push(w); else b[b.length - 1] += (b[b.length - 1] ? ' ' : '') + w; } b.forEach((t, i) => tulis(t, tx, 662 + i * 58, 46)); g.globalAlpha = 1;
+  ajakan();
+}
+function kalimatAjakan() { const t = Data.hariIni()[0], k = ['Berani lawan Si Ruwet?', '3 ninja, 3 babak, 1 juara!', 'Gratis! Cukup pakai mouse', 'Robohkan menaranya, basmi Bug-nya!']; if (t) k.push(`Kalahkan skor ${t.nama || 'Tamu'}: ${t.skor.toLocaleString('id-ID')}!`); return k; }
 function mulaiDemo() { demo = true; skor = skorTampil = 0; bersih = sisaBug = 0; putarDemo = putarDemo % 3 + 1; robot = null; mulaiBabak(putarDemo); urutan.sort(() => Math.random() - 0.5); }
 function bidik(t) { // sudut lontaran yang lewat paling dekat dengan sasaran
   let best = null, bd = 1e9;
@@ -457,7 +524,7 @@ function langkahDemo() {
   const u = Math.min(1, robot.t / 45), e = u * u * (3 - 2 * u); tarik = { x: robot.x * e, y: robot.y * e, ax: 0, ay: 0 }; lentur = { x: tarik.x, y: tarik.y, vx: 0, vy: 0 };
   if (robot.t > 60) { robot = null; lontar(); }
 }
-function keJudul() { demo = false; sepi = 0; lambat = 0; zum = 1; Musik.main('judul'); tutupForm(); fase = 'judul'; rekor = (Data.hariIni()[0] || {}).skor || 0; }
+function keJudul() { demo = false; kenal = null; emas = null; sepi = 0; lambat = 0; zum = 1; Musik.main('judul'); tutupForm(); fase = 'judul'; rekor = (Data.hariIni()[0] || {}).skor || 0; }
 function bukaPapan() { tutupForm(); fase = 'papan'; akhir = 0; sepi = 0; Musik.main('papan'); nada(660, 990, 0.18, 'triangle', 0.15); }
 function lewatiHasil() { akhir = Math.max(akhir, tBeres); skorTampil = skor; pesta = []; gelombang = []; }
 let hasil = {};
@@ -484,10 +551,12 @@ function tombolBesar(t, y, x = W / 2) {
   BTN.y = y; BTN.x = x; const di = Math.abs(mouse.x - BTN.x) < BTN.w / 2 && Math.abs(mouse.y - y) < 80, k = 1 + (di ? 0.05 : Math.sin(tik / 18) * 0.015);
   gb('tombol_panjang', BTN.x, y, BTN.w * k); tulis(t, BTN.x, y + 2, 50 * k);
 }
-function gambar() {
+function gambar() { gambarInti(); gambarHujan(); }
+function gambarInti() {
   g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
-  g.drawImage(G['latar_' + (fase === 'judul' ? 1 : babak)], 0, 0, W, H);
+  g.drawImage(G['latar_' + (fase === 'judul' || fase === 'kenal' ? 1 : babak)], 0, 0, W, H);
   if (fase === 'judul') return gambarJudul();
+  if (fase === 'kenal') return gambarKenal();
   if (fase === 'papan') return gambarPapan();
   g.save();
   let zz = zum, zf = fokus;
@@ -507,7 +576,7 @@ function gambar() {
   pelontar();
   if (fase === 'main' && giliran < 3 && !ninja) {
     ganti *= 0.8; gbNinja(urutan[giliran], tarik ? 'tarik' : 'siap', DUDUK.x + lentur.x, DUDUK.y + lentur.y - 28 - ganti * 70, 0, 0.27 * (1 + ganti * 0.35));
-    if (!tarik && !jalan && !demo && babak === 1 && spanduk <= 0) { // petunjuk tangan
+    if (!tarik && !jalan && !demo && babak === 1 && spanduk <= 0 && !pesan) { // petunjuk tangan
       const u = (tik % 110) / 110, m = Math.min(1, u * 1.6), x = DUDUK.x - 150 * m, y = DUDUK.y + 70 * m;
       g.globalAlpha = u > 0.8 ? (1 - u) * 5 : 1; g.fillStyle = '#fff'; g.strokeStyle = '#14121f'; g.lineWidth = 5; g.lineJoin = 'round';
       g.beginPath(); [[0, 0], [0, 52], [13, 41], [22, 62], [33, 57], [24, 37], [41, 35]].forEach(([a, b]) => g.lineTo(x + a, y + b)); g.closePath(); g.stroke(); g.fill(); g.globalAlpha = 1;
@@ -549,6 +618,10 @@ function gambar() {
     gbNinja(b.n, pose, p.x, p.y - (pose === 'mendarat' ? 12 : 0), s);
     if (!demo && !b.pakai && !b.mendarat && b.usia > 4) tulis(b.n === 'toke' ? 'ARAHKAN, KLIK: TARIK!' : 'KLIK: JURUS!', p.x, Math.max(190, p.y - 95), 34, '#ffd23f');
   }
+  if (emas && spanduk <= 0) { // Bug Emas
+    const i = lemotEmas(), u = 1 + Math.sin(emas.t / 9) * 0.05; g.save(); g.translate(emas.x, emas.y); const gr = g.createRadialGradient(0, 0, 10, 0, 0, 150); gr.addColorStop(0, 'rgba(255,225,90,.85)'); gr.addColorStop(1, 'rgba(255,200,40,0)'); g.fillStyle = gr; g.fillRect(-150, -150, 300, 300);
+    g.rotate(Math.sin(emas.t / 26) * 0.12); g.scale(u, u); g.drawImage(i, -68, -68 * i.height / i.width, 136, 136 * i.height / i.width); g.restore();
+  }
   efek = efek.filter(e => e.sisa > 0);
   for (const e of efek) { const u = 1 - e.sisa / e.umur; g.globalAlpha = Math.min(1, (1 - u) * 1.8); gb(e.n, e.x, e.y, e.tetap ? e.u : e.u * (0.5 + u * 0.7), null, e.sudut); }
   g.globalAlpha = 1;
@@ -576,10 +649,10 @@ function gambar() {
     if (!ninja && giliran < 2) { g.globalAlpha = babak === 1 && giliran === 0 ? 0.75 + Math.sin(tik / 12) * 0.25 : 0.7; tulis('Klik kartu atau tekan 1, 2, 3 untuk memilih ninja', 425, 1053, 24, '#ffe9b0', 'left'); g.globalAlpha = 1; }
   }
   cv.style.cursor = sorot >= 0 && bisaPilih(sorot) ? 'pointer' : 'default';
-  if (komboTeks) { const c = komboTeks, k = 1 + Math.exp(-c.t / 5) * 0.7; g.globalAlpha = Math.min(1, (80 - c.t) / 15); g.save(); g.translate(W / 2, 235); g.rotate(-0.05); tulis(`KOMBO x${c.n}`, 0, 0, Math.min(110, 60 + c.n * 6) * k, c.n >= 8 ? '#ff6b5e' : c.n >= 5 ? '#ffa62b' : '#ffd23f'); g.restore(); g.globalAlpha = 1; }
+  if (komboTeks && !demo) { const c = komboTeks, k = 1 + Math.exp(-c.t / 5) * 0.7; g.globalAlpha = Math.min(1, (80 - c.t) / 15); g.save(); g.translate(W / 2, 235); g.rotate(-0.05); tulis(`KOMBO x${c.n}`, 0, 0, Math.min(110, 60 + c.n * 6) * k, c.n >= 8 ? '#ff6b5e' : c.n >= 5 ? '#ffa62b' : '#ffd23f'); g.restore(); g.globalAlpha = 1; }
   if (fase === 'main' && spanduk > 0) gambarIntro();
   if (fase === 'antar') { const t = antar.t, u = Math.min(1, t / 15, (150 - t) / 12); pita(antar.menang ? `BABAK ${babak} BERSIH!` : 'LANJUT!', antar.menang ? (antar.sisa ? `Bonus sisa ninja +${(antar.sisa * SET.skorSisa).toLocaleString('id-ID')}` : 'Semua Bug dibasmi') : `${bug.length} Bug lolos, balas di babak berikutnya`, u); }
-  if (demo && fase === 'main') ajakan();
+  if (demo && fase === 'main') { const k = kalimatAjakan(), i = Math.floor(sepi / 210) % k.length, u = Math.min(1, (sepi % 210) / 12, (210 - sepi % 210) / 12); ajakan(); g.globalAlpha = Math.max(0, u); tulis(k[i], W / 2, 232, 70 * (0.85 + u * 0.15), '#fff'); g.globalAlpha = 1; }
   if (fase === 'hasil') gambarHasil();
 }
 /* ---------- pembukaan babak ---------- */
@@ -651,11 +724,16 @@ function pita(a, b, u) { // pengumuman akhir babak
 function ajakan(x = W / 2, y = 1004) { const k = 1 + Math.sin(tik / 14) * 0.04; g.fillStyle = 'rgba(10,11,14,.6)'; g.beginPath(); g.roundRect(x - 330, y - 49, 660, 96, 40); g.fill(); tulis('KLIK UNTUK MAIN!', x, y, 62 * k, '#ffd23f'); }
 function gambarJudul() {
   const tn = G.tanah_1; g.drawImage(tn, -40, LANTAI - 78, W + 80, (W + 80) * tn.height / tn.width);
-  gb('logo', W / 2, 330, 860 + Math.sin(tik / 40) * 12);
+  gb('logo', W / 2, 330, 860 + Math.sin(tik / 40) * 12 + logoGoyang * 60, null, Math.sin(tik / 2) * logoGoyang * 0.05);
   const l = i => Math.abs(Math.sin(tik / 24 + i)) * 18;
   gbNinja('gilang', 'siap', 330, LANTAI - 118 - l(0), 0, 0.56); gbNinja('toke', 'siap', 560, LANTAI - 78 - l(1), 0, 0.46); gbNinja('tala', 'jurus', 300, 340 + Math.sin(tik / 30) * 24, 0, 0.5);
   gb('lemot_normal', 1540, LANTAI - 118, 300);
   tombolBesar('KLIK UNTUK MAIN', 720); const top = Data.hariIni()[0]; if (top) tulis(`Skor tertinggi hari ini: ${label(top)}  ${top.skor.toLocaleString('id-ID')}`, W / 2, 850, 36, '#ffd23f'); tulis('sekhoz.com  •  Pemecah Masalah Digitalmu', W / 2, 1010, 38);
+}
+let kanvasEmas = null;
+function lemotEmas() { // Si Lemot diwarnai emas, dibuat sekali saja
+  if (kanvasEmas) return kanvasEmas; const i = G.lemot_normal, c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d');
+  x.drawImage(i, 0, 0); x.globalCompositeOperation = 'color'; x.fillStyle = '#ffb800'; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'soft-light'; x.fillStyle = '#ffe27a'; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'destination-in'; x.drawImage(i, 0, 0); return kanvasEmas = c;
 }
 function gambarPapan() {
   akhir++; g.fillStyle = 'rgba(10,11,14,.55)'; g.fillRect(0, 0, W, H);
@@ -735,10 +813,10 @@ function atur() {
 }
 cv.addEventListener('pointerdown', e => {
   if (formBuka) return e.preventDefault(); // fokus tetap di isian nama
-  posisi(e); siapkanSuara(); Musik.buka();
+  posisi(e); siapkanSuara(); Musik.buka(); jagaLayar();
   if (demo) return mulai();
   const besar = Math.abs(mouse.x - BTN.x) < BTN.w / 2 && Math.abs(mouse.y - BTN.y) < 80;
-  if (fase === 'judul') { if (besar) mulai(); return; }
+  if (fase === 'judul') { if (besar) mulai(); else klikLogo(); return; }
   if (fase === 'antar') { if (antar.t > 25) antar.t = Math.max(antar.t, 138); return; }
   if (fase === 'hasil') { if (akhir < tBeres) { if (akhir > 30) lewatiHasil(); } return; }
   if (fase === 'papan') { if (besar && akhir > 20) Data.isi.ramai ? keJudul() : mulai(); return; }
@@ -766,3 +844,8 @@ function putar(t) {
 }
 Promise.all([muat, document.fonts.load('40px Lilita')]).then(() => { Musik.main('judul'); requestAnimationFrame(t => { lalu = t; putar(t); }); })
   .catch(e => { document.getElementById('hp').style.display = 'grid'; document.getElementById('hp').textContent = e.message; });
+
+/* layar laptop tidak meredup selama game terbuka (bila browser mengizinkan) */
+let kunciLayar = null;
+async function jagaLayar() { try { if (navigator.wakeLock && !kunciLayar) { kunciLayar = await navigator.wakeLock.request('screen'); kunciLayar.addEventListener('release', () => { kunciLayar = null; }); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) jagaLayar(); });

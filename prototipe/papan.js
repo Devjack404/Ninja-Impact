@@ -8,6 +8,7 @@ const Data = {
   simpan() { try { localStorage.setItem(KUNCI, JSON.stringify(this.isi)); this.rusak = false; } catch (e) { this.rusak = true; } },
   tambah(skor, bintang, sisaBug, lencana = '') { this.muat(); const p = { no: ++this.isi.nomor, nama: '', skor, bintang, sisaBug, lencana, t: Date.now() }; this.isi.main.push(p); this.simpan(); return p.no; },
   beriNama(no, nama) { this.muat(); const p = this.isi.main.find(p => p.no === no); if (p) { p.nama = nama; this.simpan(); } },
+  beriLencana(no, l) { this.muat(); const p = this.isi.main.find(p => p.no === no); if (p) { p.lencana = l; this.simpan(); } },
   hariIni() { const a = new Date(); a.setHours(0, 0, 0, 0); const m = Math.max(+a, this.isi.batas || 0); return this.isi.main.filter(p => p.t >= m).sort((x, y) => y.skor - x.skor || x.t - y.t); },
 };
 Data.muat();
@@ -20,7 +21,7 @@ let formBuka = false;
 function bukaForm() { formBuka = true; elIsi.value = ''; elForm.style.display = 'block'; elIsi.focus(); }
 function tutupForm() { formBuka = false; elForm.style.display = 'none'; elIsi.blur(); }
 elIsi.addEventListener('input', e => { if (!e.isComposing) { const v = rapikanNama(elIsi.value); if (v !== elIsi.value) elIsi.value = v; } });
-elForm.addEventListener('submit', e => { e.preventDefault(); const n = rapikanNama(elIsi.value).trim(); if (!n) return elIsi.focus(); Data.beriNama(hasil.no, n[0].toUpperCase() + n.slice(1)); bukaPapan(); });
+elForm.addEventListener('submit', e => { e.preventDefault(); const n = rapikanNama(elIsi.value).trim(); if (!n) return elIsi.focus(); Data.beriNama(hasil.no, n[0].toUpperCase() + n.slice(1)); if (n.toUpperCase() === 'SEKHOZ') rahasiaNama(hasil.no); bukaPapan(); });
 document.getElementById('lewati').addEventListener('click', () => bukaPapan());
 
 /* ---------- halaman penjaga ---------- */
