@@ -54,7 +54,7 @@ function bising(d, f, v) {
   s.connect(q).connect(a).connect(ac.destination); s.start();
 }
 /* musik: berganti halus, mengecil saat tokoh bersuara */
-const LAGU = { judul: [15, 60], babak_1: [8, 138], babak_2: [6, 147], babak_3: [2, 147], papan: [0, 158] }; // [titik ulang, akhir] dalam detik
+const LAGU = { judul: [90.91, 170.92], babak_1: [8, 138], babak_2: [6, 147], babak_3: [2, 147], papan: [0, 158] }; // [titik ulang, akhir] dalam detik
 const Musik = {
   el: {}, kini: null, redam: 0, siap: false,
   pasang() { for (const n in LAGU) { const a = new Audio('musik/' + n + '.mp3'); a.preload = 'auto'; a.volume = 0; this.el[n] = a; } },
@@ -67,7 +67,7 @@ const Musik = {
       const a = this.el[n], tuju = n !== this.kini || senyap ? 0 : SET.volMusik * (tegang ? 0.25 : this.redam > 0 ? 0.42 : 1) * (demo ? 0.8 : 1);
       a.volume = Math.max(0, Math.min(1, a.volume + (tuju - a.volume) * Math.min(1, dt / (tuju < a.volume ? 90 : 350))));
       if (n !== this.kini && !a.paused && a.volume < 0.01) a.pause();
-      if (n === this.kini && !a.paused && a.currentTime > LAGU[n][1]) a.currentTime = LAGU[n][0];
+      if (n === this.kini && !a.paused && a.currentTime > LAGU[n][1]) a.currentTime = LAGU[n][0] + (a.currentTime - LAGU[n][1]); // tetap di ketukan yang sama
     }
   },
 };
